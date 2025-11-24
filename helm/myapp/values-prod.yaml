@@ -1,0 +1,28 @@
+replicaCount: 3
+
+hpa:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 75
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    cpu: 1000m
+    memory: 512Mi
+
+ingress:
+  host: myapp.example.com
+
+env:
+  - name: ENV
+    value: prod
+  - name: VERSION
+    value: 1.0.0
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2
