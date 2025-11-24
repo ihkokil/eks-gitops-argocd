@@ -1,0 +1,43 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: myapp-applicationset
+  namespace: argocd
+spec:
+  generators:
+    - list:
+        elements:
+          - env: dev
+            namespace: myapp-dev
+            valueFile: values-dev.yaml
+            autoSync: "true"
+          - env: prod
+            namespace: myapp-prod
+            valueFile: values-prod.yaml
+            autoSync: "false"
+  template:
+    metadata:
+      name: 'myapp-{{env}}'
+      labels:
+        environment: '{{env}}'
+    spec:
+      project: '{{env}}'
+      source:
+        repoURL: https://github.com/YOUR_USERNAME/eks-gitops-argocd.git
+        targetRevision: HEAD
+        path: helm/myapp
+        helm:
+          valueFiles:
+            - values.yaml
+            - '{{valueFile}}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: '{{namespace}}'
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=true
+      ignoreDifferences:
+        - group: autoscaling
+          kind: HorizontalPodAutoscaler
+          jsonPointers:
+            - /status/currentReplicas
