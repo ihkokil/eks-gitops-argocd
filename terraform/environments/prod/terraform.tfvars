@@ -1,0 +1,12 @@
+environment            = "prod"
+region                 = "us-east-1"
+vpc_cidr               = "10.1.0.0/16"
+public_subnet_cidrs    = ["10.1.1.0/24", "10.1.2.0/24", "10.1.3.0/24"]
+private_subnet_cidrs   = ["10.1.10.0/24", "10.1.11.0/24", "10.1.12.0/24"]
+cluster_version        = "1.29"
+node_instance_type     = "t3.large"
+node_desired_size      = 3
+node_min_size          = 2
+node_max_size          = 6
+repository_name        = "myapp"
+lifecycle_policy_count = 30
