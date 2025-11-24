@@ -1,0 +1,103 @@
+name: CI / CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+      - 'feature/*'
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  id-token: write
+  contents: write
+  statuses: write
+
+jobs:
+  test:
+    name: Test Application
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache-dependency-path: app/src
+
+      - name: Run Go Vet
+        run: |
+          cd app/src
+          go vet ./...
+
+      - name: Run Go Tests
+        run: |
+          cd app/src
+          go test -v ./...
+
+  build-and-push:
+    name: Build, Push ECR & Update Helm Tag
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+
+      - name: Configure AWS Credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+          audience: sts.amazonaws.com
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build, Tag, and Push Docker Image
+        id: build-image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: myapp-dev
+        run: |
+          IMAGE_TAG=$(git rev-parse --short HEAD)
+          echo "IMAGE_TAG=${IMAGE_TAG}" >> $GITHUB_ENV
+          echo "FULL_IMAGE=${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}" >> $GITHUB_ENV
+
+          docker build -t ${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG} -t ${ECR_REGISTRY}/${ECR_REPOSITORY}:latest ./app
+          docker push ${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}
+          docker push ${ECR_REGISTRY}/${ECR_REPOSITORY}:latest
+
+      - name: Update Dev Helm Image Tag
+        run: |
+          sed -i "s/tag: .*/tag: ${{ env.IMAGE_TAG }}/g" helm/myapp/values-dev.yaml
+          sed -i "s/value: .*/value: ${{ env.IMAGE_TAG }}/g" helm/myapp/values-dev.yaml | true
+
+      - name: Commit and Push Updated Helm Values
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add helm/myapp/values-dev.yaml
+          git commit -m "chore(ci): update dev image tag to ${{ env.IMAGE_TAG }} [skip ci]" || echo "No changes to commit"
+          git push origin main
+
+  notify:
+    name: Notify Status
+    needs: build-and-push
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set GitHub Commit Status
+        uses: myrotvorets/set-commit-status-action@v2.0.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          status: ${{ needs.build-and-push.result == 'success' && 'success' || 'failure' }}
+          context: 'CI/CD ECR Build'
+          description: 'ECR Image Built & Tag Updated: ${{ needs.build-and-push.result }}'
