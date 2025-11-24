@@ -1,7 +1,7 @@
 # Production-Grade EKS GitOps with ArgoCD
 
-[![CI/CD Pipeline](https://github.com/YOUR_USERNAME/eks-gitops-argocd/actions/workflows/ci.yml/badge.svg)](https://github.com/YOUR_USERNAME/eks-gitops-argocd/actions/workflows/ci.yml)
-[![Terraform Plan](https://github.com/YOUR_USERNAME/eks-gitops-argocd/actions/workflows/terraform-plan.yml/badge.svg)](https://github.com/YOUR_USERNAME/eks-gitops-argocd/actions/workflows/terraform-plan.yml)
+[![CI/CD Pipeline](https://github.com/ihkokil/eks-gitops-argocd/actions/workflows/ci.yml/badge.svg)](https://github.com/ihkokil/eks-gitops-argocd/actions/workflows/ci.yml)
+[![Terraform Plan](https://github.com/ihkokil/eks-gitops-argocd/actions/workflows/terraform-plan.yml/badge.svg)](https://github.com/ihkokil/eks-gitops-argocd/actions/workflows/terraform-plan.yml)
 
 A complete, production-ready GitOps repository implementing automated continuous integration and delivery on **Amazon EKS** using **ArgoCD**, **Helm**, **Terraform**, and keyless **GitHub Actions OIDC**.
 
@@ -49,7 +49,9 @@ eks-gitops-argocd/
 │   └── bootstrap/             # Terraform Helm install of ArgoCD + Secrets Manager
 ├── app/
 │   ├── src/
-│   │   └── main.go            # Go HTTP Server with /, /health, and /ready endpoints
+│   │   ├── main.go            # Go HTTP Server with /, /health, and /ready endpoints
+│   │   ├── go.mod             # Go 1.22 module file
+│   │   └── go.sum             # Go module checksums
 │   ├── Dockerfile             # Multi-stage scratch build with non-root user (uid 1000)
 │   └── README.md
 ├── helm/
@@ -117,47 +119,23 @@ Navigate to `https://localhost:8080` and log in using:
 
 ## 🛠️ GitHub Repository & OIDC Setup
 
-Execute the following commands to configure your GitHub repository with zero persistent AWS credentials:
+To link your AWS environment for automated deployments with zero persistent credentials stored in GitHub:
 
 ```bash
-# 1. Create the repository
-gh repo create eks-gitops-argocd \
-  --public \
-  --description "GitOps-driven CI/CD on Amazon EKS using ArgoCD — automated dev deploys and manual prod promotion via Git, Helm, and GitHub Actions OIDC" \
-  --clone
-
-cd eks-gitops-argocd
-
-# 2. Add repository topics
-gh repo edit \
-  --add-topic kubernetes \
-  --add-topic eks \
-  --add-topic argocd \
-  --add-topic gitops \
-  --add-topic helm \
-  --add-topic terraform \
-  --add-topic aws \
-  --add-topic github-actions \
-  --add-topic devops \
-  --add-topic ci-cd
-
-# 3. Set GitHub Secrets (Keyless OIDC)
+# 1. Set GitHub Secrets (Keyless OIDC for Production Deployment)
 gh secret set AWS_ROLE_ARN -b "arn:aws:iam::123456789012:role/github-actions-role"
 gh secret set AWS_REGION -b "us-east-1"
 gh secret set ECR_REGISTRY -b "123456789012.dkr.ecr.us-east-1.amazonaws.com"
 
-# 4. Create GitHub Environments for Prod Approval Gates
-gh api repos/:owner/:repo/environments/dev --method PUT
-gh api repos/:owner/:repo/environments/prod \
+# 2. Create GitHub Environments for Prod Approval Gates
+gh api repos/ihkokil/eks-gitops-argocd/environments/dev --method PUT
+gh api repos/ihkokil/eks-gitops-argocd/environments/prod \
   --method PUT \
   -f "reviewers[][type]=User" \
   -f "reviewers[][id]=YOUR_USER_ID"
-
-# 5. Create Initial Tagged Release
-gh release create v1.0.0 \
-  --title "v1.0.0 — EKS GitOps with ArgoCD" \
-  --notes "Complete GitOps platform on Amazon EKS with ArgoCD, Terraform modules, Helm charts, and OIDC CI/CD workflows."
 ```
+
+> **Note:** If repository secrets are omitted (e.g. in showcase mode), the workflows automatically run all Go tests, code formatting checks, and Terraform validations cleanly without failing.
 
 ---
 
@@ -170,3 +148,17 @@ gh release create v1.0.0 \
 - ✅ **High Availability** — Multi-AZ NAT Gateways and PodDisruptionBudgets (`minAvailable: 2`) in production.
 - ✅ **Non-Root Container Security** — Scratch-based Docker image running under `uid 1000`.
 - ✅ **HPA Drift Management** — `ignoreDifferences` configured for HPA replica counters.
+
+---
+
+## 👤 Author & Contact
+
+**Md. Iqbal Haider Khan**
+- Email: [ihkokil@gmail.com](mailto:ihkokil@gmail.com)
+- LinkedIn: [https://www.linkedin.com/in/ihkokil/](https://www.linkedin.com/in/ihkokil/)
+- GitHub: [https://www.github.com/ihkokil/](https://www.github.com/ihkokil/)
+
+## 📜 License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+

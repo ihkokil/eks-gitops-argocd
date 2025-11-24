@@ -25,7 +25,11 @@ jobs:
   apply:
     name: Terraform Apply (${{ github.event.inputs.environment || 'dev' }})
     runs-on: ubuntu-latest
+    # Links to GitHub Environment for secrets and approval gates
     environment: ${{ github.event.inputs.environment || 'dev' }}
+    env:
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+      AWS_REGION: ${{ secrets.AWS_REGION || 'us-east-1' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -34,22 +38,33 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.5.7
+          # Disable wrapper so raw exit codes and outputs are returned correctly
+          terraform_wrapper: false
 
       - name: Configure AWS Credentials via OIDC
+        if: env.AWS_ROLE_ARN != ''
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
           audience: sts.amazonaws.com
 
       - name: Terraform Init
         run: |
           ENV="${{ github.event.inputs.environment || 'dev' }}"
           cd terraform/environments/$ENV
-          terraform init
+          if [ -n "${AWS_ROLE_ARN}" ]; then
+            terraform init
+          else
+            terraform init -backend=false
+          fi
 
       - name: Terraform Apply
         run: |
           ENV="${{ github.event.inputs.environment || 'dev' }}"
           cd terraform/environments/$ENV
-          terraform apply -auto-approve
+          if [ -n "${AWS_ROLE_ARN}" ]; then
+            terraform apply -auto-approve -var-file="terraform.tfvars"
+          else
+            echo "Showcase Mode: Skipping terraform apply (no AWS_ROLE_ARN secret configured)."
+          fi

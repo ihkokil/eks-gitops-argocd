@@ -17,6 +17,11 @@ jobs:
     strategy:
       matrix:
         environment: [dev, prod]
+      # Don't cancel sibling matrix jobs if one fails
+      fail-fast: false
+    env:
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+      AWS_REGION: ${{ secrets.AWS_REGION || 'us-east-1' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -25,12 +30,15 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.5.7
+          # Disable wrapper so plan output can be captured cleanly in scripts
+          terraform_wrapper: false
 
       - name: Configure AWS Credentials via OIDC
+        if: env.AWS_ROLE_ARN != ''
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
           audience: sts.amazonaws.com
 
       - name: Terraform Format Check
@@ -39,7 +47,11 @@ jobs:
       - name: Terraform Init
         run: |
           cd terraform/environments/${{ matrix.environment }}
-          terraform init
+          if [ -n "${AWS_ROLE_ARN}" ]; then
+            terraform init
+          else
+            terraform init -backend=false
+          fi
 
       - name: Terraform Validate
         run: |
@@ -48,28 +60,50 @@ jobs:
 
       - name: Terraform Plan
         id: plan
+        # continue-on-error so PR comment is still posted even if plan fails
+        continue-on-error: true
         run: |
           cd terraform/environments/${{ matrix.environment }}
-          terraform plan -no-color -out=tfplan
-        continue-on-error: true
+          # Capture plan output to file so it can be read into the PR comment
+          terraform plan -no-color -out=tfplan 2>&1 | tee plan_output.txt
+          echo "PLAN_EXIT_CODE=${PIPESTATUS[0]}" >> $GITHUB_ENV
+
+      - name: Read Plan Output
+        id: read-plan
+        run: |
+          PLAN=$(cat terraform/environments/${{ matrix.environment }}/plan_output.txt)
+          # Truncate to stay within GitHub comment size limit (65535 chars)
+          MAX_LEN=60000
+          if [ ${#PLAN} -gt $MAX_LEN ]; then
+            PLAN="${PLAN:0:$MAX_LEN}
+          ... (truncated)"
+          fi
+          # Use heredoc delimiter to safely handle multiline output
+          EOF=$(dd if=/dev/urandom bs=15 count=1 status=none | base64)
+          echo "PLAN_OUTPUT<<$EOF" >> $GITHUB_OUTPUT
+          echo "$PLAN" >> $GITHUB_OUTPUT
+          echo "$EOF" >> $GITHUB_OUTPUT
 
       - name: Post Plan to PR
         uses: actions/github-script@v7
         with:
           script: |
-            const fs = require('fs');
-            const output = `#### Terraform Plan (${{ matrix.environment }}) 🖌
-            *Pushed by: @${{ github.actor }}*
+            const planOutput = `${{ steps.read-plan.outputs.PLAN_OUTPUT }}`;
+            const status = '${{ env.PLAN_EXIT_CODE }}' === '0' ? '✅ Success' : '❌ Failed';
 
-            <details><summary>Show Plan Result</summary>
+            const output = [
+              `#### Terraform Plan \`${{ matrix.environment }}\` ${status}`,
+              `*Triggered by: @${{ github.actor }}*`,
+              ``,
+              `<details><summary>Show Plan Output</summary>`,
+              ``,
+              `\`\`\`hcl`,
+              planOutput,
+              `\`\`\``,
+              `</details>`
+            ].join('\n');
 
-            \`\`\`
-            Plan generated for environment: ${{ matrix.environment }}
-            \`\`\`
-
-            </details>`;
-
-            github.rest.issues.createComment({
+            await github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
